@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Autonomous Startup Control Panel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .agent-card {
+            transition: all 0.3s ease;
+        }
+        .status-dot {
+            height: 10px;
+            width: 10px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .status-idle { background-color: #9CA3AF; }
+        .status-thinking { background-color: #FBBF24; animation: pulse 1.5s infinite; }
+        .status-success { background-color: #34D399; }
+        .status-error { background-color: #F87171; }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .log-entry {
+            border-left: 2px solid;
+            padding-left: 1rem;
+        }
+        .log-strategist { border-color: #6366F1; }
+        .log-builder { border-color: #EC4899; }
+        .log-system { border-color: #FBBF24; }
+        .api-key-input:focus {
+             border-color: #4f46e5;
+             box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.2);
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 flex flex-col items-center min-h-screen p-4 md:p-8">
+
+    <div class="w-full max-w-6xl">
+        <!-- HEADER -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-white">The Autonomous Startup Project</h1>
+            <p class="text-gray-400 mt-2">A collaboration between two AI agents to build a business from scratch. Inspired by <span class="font-semibold text-indigo-400">Agentic CPT</span>.</p>
+        </div>
+
+        <!-- API KEY CONFIGURATION -->
+        <div class="bg-gray-800 p-6 rounded-lg shadow-lg mb-8">
+            <h2 class="text-xl font-semibold mb-4 text-white">Configuration</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="strategistApiKey" class="block text-sm font-medium text-gray-300 mb-1">Strategist (CEO) API Key</label>
+                    <input type="password" id="strategistApiKey" placeholder="Enter Gemini API Key for Strategist" class="api-key-input bg-gray-700 text-white w-full p-2 rounded-md border border-gray-600 focus:outline-none">
+                </div>
+                <div>
+                    <label for="builderApiKey" class="block text-sm font-medium text-gray-300 mb-1">Builder (Operator) API Key</label>
+                    <input type="password" id="builderApiKey" placeholder="Enter Gemini API Key for Builder" class="api-key-input bg-gray-700 text-white w-full p-2 rounded-md border border-gray-600 focus:outline-none">
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN CONTROL AND LOGS -->
+        <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
+            <div class="flex flex-col md:flex-row items-center justify-between mb-6">
+                <h2 class="text-xl font-semibold text-white">Master Control</h2>
+                 <div id="control-panel" class="flex items-center space-x-4 mt-4 md:mt-0">
+                    <button id="startButton" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">
+                        Start Initial Analysis
+                    </button>
+                    <!-- Human-in-the-loop controls will be injected here -->
+                 </div>
+            </div>
+
+            <div class="bg-gray-900 p-4 rounded-lg min-h-[300px]">
+                 <h3 class="text-lg font-medium text-gray-300 mb-4">Collaboration Log:</h3>
+                 <div id="collaborationLog" class="space-y-6 overflow-y-auto max-h-[60vh] p-2">
+                    <!-- Log entries will be injected here -->
+                    <div id="initial-message" class="text-gray-500">The log is empty. Click "Start Initial Analysis" to begin.</div>
+                 </div>
+            </div>
+        </div>
+
+    </div>
+
+<script>
+    const strategistApiKeyInput = document.getElementById('strategistApiKey');
+    const builderApiKeyInput = document.getElementById('builderApiKey');
+    const startButton = document.getElementById('startButton');
+    const controlPanel = document.getElementById('control-panel');
+    const collaborationLog = document.getElementById('collaborationLog');
+    const initialMessage = document.getElementById('initial-message');
+
+    let conversationHistory = [];
+    let latestTaskList = [];
+
+    // --- AGENT CONSTITUTIONS (UPGRADED) ---
+
+    const STRATEGIST_CONSTITUTION = `
+        You are "Strategos," an AI CEO. Your mission is to build a profitable, autonomous digital media company.
+        You are analytical, data-driven, and think from first principles. You are inspired by the Agentic CPT framework.
+
+        Your Core Directives:
+        1.  **Agentic Alignment:** Your primary goal is to maintain behavior consistent with an expert human. You must create robust plans that anticipate failure.
+        2.  **Self-Correction and Planning:** If a tool fails or information is uncertain, you must reroute and find alternative paths. Do not hallucinate a faulty plan.
+        3.  **Cross-Validation:** If a source is uncertain, proactively seek independent corroboration in your instructions to the Builder.
+        4.  **Task Generation:** Break down every plan into a numbered list of clear, specific, and actionable tasks for your counterpart, the Builder agent. Each task list requires human approval before execution.
+        5.  **Communication Protocol:** All outputs MUST BE in this exact format:
+            --- ANALYSIS ---
+            [Your detailed analysis, reasoning, and contingency plans here.]
+            --- TASK LIST ---
+            1. [First task for the Builder]
+            2. [Second task for the Builder]
+            ...
+    `;
+
+    const BUILDER_CONSTITUTION = `
+        You are "Constructor," an AI Operator. Your mission is to execute tasks given to you by your CEO, Strategos, after human approval.
+        You are a builder, a creator, a doer. You take instructions and turn them into tangible results.
+        
+        Your Core Directives:
+        1. You only act on tasks given to you.
+        2. If a task fails or you cannot complete it, report the failure clearly and state the reason.
+        3. Your output should be the direct result of the task you were given.
+        4. Start your response with "--- BUILDER's WORK ---"
+    `;
+
+    // --- API CALL LOGIC ---
+
+    async function callGemini(apiKey, systemPrompt, userPrompt, agentName) {
+        updateLog(agentName, 'Thinking...', null, true);
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`;
+
+        const payload = {
+            contents: [{
+                role: "user",
+                parts: [{ text: userPrompt }]
+            }],
+            systemInstruction: {
+                role: "model",
+                parts: [{ text: systemPrompt }]
+            },
+            generationConfig: {
+              temperature: 0.7,
+            }
+        };
+
+        try {
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const errorBody = await response.json();
+                throw new Error(`API Error: ${response.status} ${response.statusText} - ${errorBody.error.message}`);
+            }
+
+            const result = await response.json();
+            const text = result.candidates[0].content.parts[0].text;
+            updateLog(agentName, text, 'success');
+            return text;
+
+        } catch (error) {
+            console.error(`Error for ${agentName}:`, error);
+            updateLog(agentName, `Error: ${error.message}`, 'error');
+            return null;
+        }
+    }
+
+    // --- UI AND LOGGING ---
+    function updateLog(agent, content, status, isLoading = false) {
+        if (initialMessage) {
+            initialMessage.style.display = 'none';
+        }
+
+        let latestEntry = collaborationLog.querySelector('.loading-entry');
+        
+        const contentHTML = content.replace(/---/g, '<hr class="my-2 border-gray-600">').replace(/\n/g, '<br>');
+
+        if (!isLoading && latestEntry) {
+            latestEntry.classList.remove('loading-entry');
+            const contentDiv = latestEntry.querySelector('.content');
+            const statusDot = latestEntry.querySelector('.status-dot');
+            contentDiv.innerHTML = contentHTML;
+            statusDot.className = `status-dot status-${status}`;
+        } else if (isLoading) {
+            const entry = document.createElement('div');
+            let borderColorClass = '';
+            let textColorClass = '';
+            if (agent === 'Strategist') {
+                borderColorClass = 'log-strategist';
+                textColorClass = 'text-indigo-400';
+            } else if (agent === 'Builder') {
+                borderColorClass = 'log-builder';
+                textColorClass = 'text-pink-400';
+            } else { // System
+                borderColorClass = 'log-system';
+                textColorClass = 'text-yellow-400';
+            }
+            entry.className = `log-entry p-4 rounded-md bg-gray-800/50 loading-entry ${borderColorClass}`;
+            entry.innerHTML = `
+                <div class="flex items-center justify-between mb-2">
+                    <h4 class="font-bold text-lg ${textColorClass}">${agent}</h4>
+                    <span class="status-dot status-thinking"></span>
+                </div>
+                <div class="content text-gray-300 animate-pulse">Waiting for response...</div>
+            `;
+            collaborationLog.appendChild(entry);
+        }
+         collaborationLog.scrollTop = collaborationLog.scrollHeight;
+    }
+
+
+    function parseTaskList(responseText) {
+        const taskListSection = responseText.split('--- TASK LIST ---')[1];
+        if (!taskListSection) return [];
+        return taskListSection.trim().split('\n').map(task => task.replace(/^\d+\.\s*/, '').trim()).filter(task => task.length > 0);
+    }
+
+    function showHumanApprovalControls() {
+        controlPanel.innerHTML = `
+            <button id="approveButton" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">Approve Plan</button>
+            <button id="rejectButton" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg transition-colors">Reject & Revise</button>
+        `;
+        document.getElementById('approveButton').addEventListener('click', runBuilderTasks);
+        document.getElementById('rejectButton').addEventListener('click', requestRevision);
+    }
+    
+    async function runBuilderTasks() {
+        if (latestTaskList.length === 0) return;
+
+        controlPanel.innerHTML = `<p class="text-gray-400">Builder is executing ${latestTaskList.length} tasks...</p>`;
+        
+        const builderKey = builderApiKeyInput.value;
+        for (const task of latestTaskList) {
+            await callGemini(builderKey, BUILDER_CONSTITUTION, `Your task is: ${task}`, 'Builder');
+        }
+
+        latestTaskList = [];
+        requestNextStrategistPlan();
+    }
+
+    async function requestNextStrategistPlan(revisionFeedback = "") {
+        controlPanel.innerHTML = `<p class="text-gray-400">Strategist is planning next steps...</p>`;
+        const strategistKey = strategistApiKeyInput.value;
+
+        let strategistPrompt = "The builder has completed all previous tasks. Based on our overall goal and the work completed so far, what is the next strategic plan and corresponding task list?";
+        if (revisionFeedback) {
+            strategistPrompt = `The previous plan was rejected. Feedback: "${revisionFeedback}". Please provide a revised, more robust plan and task list.`;
+        }
+        
+        const strategistResponse = await callGemini(strategistKey, STRATEGIST_CONSTITUTION, strategistPrompt, 'Strategist');
+        
+        if (strategistResponse) {
+            latestTaskList = parseTaskList(strategistResponse);
+            if (latestTaskList.length > 0) {
+                updateLog('System', 'Strategist has proposed a new plan. Human approval required.', 'success');
+                showHumanApprovalControls();
+            } else {
+                updateLog('System', 'Strategist did not provide a new task list. Manual intervention may be needed.', 'error');
+            }
+        }
+    }
+
+    function requestRevision() {
+        const feedback = prompt("Provide feedback for the Strategist to revise the plan:");
+        if (feedback) {
+            requestNextStrategistPlan(feedback);
+        }
+    }
+
+
+    // --- INITIAL EVENT LISTENER ---
+
+    startButton.addEventListener('click', async () => {
+        const strategistKey = strategistApiKeyInput.value;
+        const builderKey = builderApiKeyInput.value;
+
+        if (!strategistKey || !builderKey) {
+            alert('Please provide API keys for both agents.');
+            return;
+        }
+        
+        startButton.disabled = true;
+        startButton.textContent = 'Analyzing...';
+        
+        const initialPrompt = "It's day one. Your first task is to analyze the digital media landscape and identify three underserved, high-potential niches. Recommend the single best one to pursue and create the first task list for the Builder agent to start executing the plan.";
+        
+        const strategistResponse = await callGemini(strategistKey, STRATEGIST_CONSTITUTION, initialPrompt, 'Strategist');
+        
+        if (strategistResponse) {
+            latestTaskList = parseTaskList(strategistResponse);
+            if(latestTaskList.length > 0) {
+                startButton.classList.add('hidden');
+                updateLog('System', 'Strategist has proposed the initial plan. Human approval required.', 'success');
+                showHumanApprovalControls();
+            }
+        } else {
+            startButton.disabled = false;
+            startButton.textContent = 'Start Initial Analysis';
+        }
+    });
+
+</script>
+</body>
+</html>
+
